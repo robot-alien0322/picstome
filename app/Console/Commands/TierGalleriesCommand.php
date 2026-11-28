@@ -255,6 +255,14 @@ class TierGalleriesCommand extends Command
             DB::table('photo_versions')->whereIn('id', $ids)->update(['disk' => $to]);
         }
 
+        // Refresh the current ZIPs' fingerprints now (they include the photo disk), before any slow ZIP
+        // copy: otherwise galleries:prepare-downloads sees them as stale meanwhile and rebuilds them.
+        foreach ($current as $archive) {
+            $fingerprint = $archives->fingerprint($gallery, $archive->variant);
+            $this->dropDuplicates($archive, $fingerprint);
+            DB::table('gallery_archives')->where('id', $archive->id)->update(['fingerprint' => $fingerprint]);
+        }
+
         // Moving home: the R2 copies are no longer used.
         if (! $toR2) {
             foreach ([...$moved['photos'], ...$moved['versions']] as [, $paths]) {
@@ -291,10 +299,7 @@ class TierGalleriesCommand extends Command
                     $this->warn("  could not copy ZIP {$archive->path}");
                 }
             }
-            DB::table('gallery_archives')->where('id', $archive->id)->update([
-                'disk' => $archive->disk,
-                'fingerprint' => $archives->fingerprint($gallery, $archive->variant),
-            ]);
+            DB::table('gallery_archives')->where('id', $archive->id)->update(['disk' => $archive->disk]);
         }
 
         StorageUsageService::forgetForGallery($gallery->id);
@@ -306,6 +311,27 @@ class TierGalleriesCommand extends Command
         Log::info('galleries:tier '.$summary);
 
         return $failed;
+    }
+
+    /**
+     * Another row may already hold the fingerprint this ZIP is about to get (a rebuild started while the
+     * gallery was moving). Same content, so that one goes: its file and its row (the key is unique).
+     */
+    private function dropDuplicates(\App\Models\GalleryArchive $archive, string $fingerprint): void
+    {
+        $others = \App\Models\GalleryArchive::where('gallery_id', $archive->gallery_id)
+            ->where('variant', $archive->variant)->where('fingerprint', $fingerprint)
+            ->where('id', '!=', $archive->id)->get();
+        foreach ($others as $other) {
+            if ($other->path && ! $other->storage_deleted_at) {
+                try {
+                    Storage::disk($other->disk ?: $this->home)->delete($other->path);
+                } catch (\Throwable) {
+                }
+            }
+            DB::table('gallery_archives')->where('id', $other->id)->delete();
+            $this->line("  dropped duplicate ZIP #{$other->id} ({$other->variant}, {$other->status})");
+        }
     }
 
     /** Copy one object between disks; skips when the target already has the same size. */

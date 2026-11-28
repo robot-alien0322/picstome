@@ -206,3 +206,33 @@ it('builds ZIPs of kept-home galleries at home', function () {
     expect($service->diskFor(Gallery::factory()->create()))->toBe('r2')
         ->and($service->diskFor(Gallery::factory()->create(['r2_keep_home_at' => now()])))->toBe('s3');
 });
+
+it('moving survives a ZIP rebuild that started meanwhile, and drops the duplicate', function () {
+    $gallery = Gallery::factory()->create();
+    $photo = tierPhoto($gallery, 'a.jpg', ['disk' => 'r2']);
+    Storage::disk('r2')->put($photo->path, str_repeat('x', 2048));
+    $service = app(\App\Services\GalleryArchiveService::class);
+
+    // Fingerprint the gallery will have once home
+    \Illuminate\Support\Facades\DB::table('photos')->where('id', $photo->id)->update(['disk' => 's3']);
+    $homeFp = $service->fingerprint($gallery, 'all');
+    \Illuminate\Support\Facades\DB::table('photos')->where('id', $photo->id)->update(['disk' => 'r2']);
+
+    $zipPath = "galleries/{$gallery->id}/archives/x.zip";
+    Storage::disk('r2')->put($zipPath, 'zip');
+    $zip = \App\Models\GalleryArchive::factory()->create([
+        'gallery_id' => $gallery->id, 'team_id' => $gallery->team_id, 'variant' => 'all', 'status' => 'ready',
+        'disk' => 'r2', 'path' => $zipPath, 'fingerprint' => $service->fingerprint($gallery, 'all'),
+        'expires_at' => now()->addDays(90),
+    ]);
+    $rebuild = \App\Models\GalleryArchive::factory()->create([
+        'gallery_id' => $gallery->id, 'team_id' => $gallery->team_id, 'variant' => 'all', 'status' => 'building',
+        'disk' => 's3', 'path' => null, 'fingerprint' => $homeFp,
+    ]);
+
+    $this->artisan('galleries:tier', ['gallery' => [$gallery->id], '--to' => 'home'])->assertSuccessful();
+
+    expect($zip->fresh()->fingerprint)->toBe($homeFp)
+        ->and($zip->fresh()->disk)->toBe('s3')
+        ->and(\App\Models\GalleryArchive::find($rebuild->id))->toBeNull();
+});
