@@ -42,6 +42,7 @@ class Gallery extends Model
     {
         return [
             'is_shared' => 'boolean',
+            'r2_keep_home_at' => 'datetime', // Eugene fork: galleries:tier --keep-home
             'is_share_selectable' => 'boolean',
             'is_share_downloadable' => 'boolean',
             'is_share_watermarked' => 'boolean',

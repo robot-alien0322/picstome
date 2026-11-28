@@ -32,6 +32,7 @@ class TierGalleriesCommand extends Command
         {gallery?* : Gallery ids (not needed with --auto)}
         {--to= : r2 or home}
         {--auto : Policy: active galleries to R2, galleries quiet for the configured days back home}
+        {--keep-home : With --to=home: keep the gallery home until a client visits or downloads again}
         {--dry-run : Only show what would move}
         {--check : Only verify R2 against the database and repair (also runs first with --auto)}';
 
@@ -69,6 +70,16 @@ class TierGalleriesCommand extends Command
             }
             $galleries = Gallery::whereIn('id', $ids)->get();
             [$up, $down] = $to === 'r2' ? [$galleries, collect()] : [collect(), $galleries];
+
+            // Pin first, so ZIPs built meanwhile already land at home (GalleryArchiveService::diskFor).
+            if (! $this->option('dry-run')) {
+                if ($to === 'r2') {
+                    Gallery::whereIn('id', $ids)->update(['r2_keep_home_at' => null]);
+                } elseif ($this->option('keep-home')) {
+                    Gallery::whereIn('id', $ids)->update(['r2_keep_home_at' => now()]);
+                    $this->info('Kept home until a client visits or downloads: #'.implode(', #', $ids));
+                }
+            }
         }
 
         if ($up->isEmpty() && $down->isEmpty()) {
@@ -170,7 +181,22 @@ class TierGalleriesCommand extends Command
 
         $withDisk = fn (string $disk) => Gallery::whereHas('photos', fn ($q) => $q->where('disk', $disk))->get();
 
-        $up = $withDisk($this->home)->filter(fn (Gallery $g) => $isActive($g) && $isQuiet($g))->values();
+        // Kept home (--keep-home) until a client shows up again; then the pin is cleared and it goes up.
+        $keptHome = function (Gallery $g): bool {
+            if (! $g->r2_keep_home_at) {
+                return false;
+            }
+            if (GalleryActivity::where('gallery_id', $g->id)->where('created_at', '>', $g->r2_keep_home_at)->exists()) {
+                DB::table('galleries')->where('id', $g->id)->update(['r2_keep_home_at' => null]);
+                $this->line("#{$g->id} {$g->name}: client activity since it was kept home, back to normal tiering");
+
+                return false;
+            }
+
+            return true;
+        };
+
+        $up = $withDisk($this->home)->filter(fn (Gallery $g) => $isActive($g) && $isQuiet($g) && ! $keptHome($g))->values();
         $down = $withDisk($this->r2)->filter(fn (Gallery $g) => ! $isActive($g) && $isQuiet($g))->values();
 
         return [$up, $down];
@@ -236,6 +262,24 @@ class TierGalleriesCommand extends Command
             }
         }
 
+        // Moving home: bring the gallery's ZIPs home too, so nothing of it stays billed on R2.
+        $zipsHome = 0;
+        if (! $toR2) {
+            $zips = \App\Models\GalleryArchive::where('gallery_id', $gallery->id)->where('disk', $from)
+                ->where('status', 'ready')->whereNull('storage_deleted_at')->whereNotNull('path')->get();
+            foreach ($zips as $zip) {
+                if ($this->copy($from, $to, $zip->path)) {
+                    Storage::disk($from)->delete($zip->path);
+                    DB::table('gallery_archives')->where('id', $zip->id)->update(['disk' => $to]);
+                    $current->firstWhere('id', $zip->id)?->setAttribute('disk', $to);
+                    $zipsHome++;
+                } else {
+                    $failed++;
+                    $this->warn("  could not copy ZIP {$zip->path}");
+                }
+            }
+        }
+
         foreach ($current as $archive) {
             $archiveDisk = $archive->disk ?: $archives->disk();
             if ($toR2 && $archiveDisk !== $this->r2 && $archive->path) {
@@ -257,7 +301,7 @@ class TierGalleriesCommand extends Command
         Cache::forever("gallery:{$gallery->id}:cache_version", Photo::galleryCacheVersion($gallery->id) + 1);
 
         $summary = sprintf('%s: moved %d photo(s), %d version(s), %d ZIP(s) to %s, %d failed',
-            $label, count($moved['photos']), count($moved['versions']), $current->count(), $toR2 ? 'R2' : 'home', $failed);
+            $label, count($moved['photos']), count($moved['versions']), $toR2 ? $current->count() : $zipsHome, $toR2 ? 'R2' : 'home', $failed);
         $this->info($summary);
         Log::info('galleries:tier '.$summary);
 

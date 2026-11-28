@@ -43,6 +43,15 @@ class GalleryArchiveService
         return (string) (config('picstome.gallery_archives.disk') ?: config('picstome.disk', 's3'));
     }
 
+    /** Eugene fork: galleries kept home (galleries:tier --keep-home) get their ZIPs on the home disk, not R2. */
+    public function diskFor(Gallery $gallery): string
+    {
+        $disk = $this->disk();
+        $tiering = config('fork.r2_tiering');
+
+        return $gallery->r2_keep_home_at && $disk === ($tiering['disk'] ?? 'r2') ? ($tiering['home_disk'] ?? 's3') : $disk;
+    }
+
     public function ttlDays(): int
     {
         return max(1, (int) config('picstome.gallery_archives.ttl_days', 7));
@@ -68,7 +77,7 @@ class GalleryArchiveService
             [
                 'team_id' => $gallery->team_id,
                 'status' => 'pending',
-                'disk' => $this->disk(),
+                'disk' => $this->diskFor($gallery),
                 'filename' => $filename,
                 'requested_by' => $user?->id,
             ],
@@ -431,9 +440,10 @@ class GalleryArchiveService
 
             $archive = $fresh;
             $path = $this->archivePath($archive);
+            $target = $archive->disk ?: $this->disk(); // Eugene fork: chosen per gallery (diskFor)
             $uploadedPath = $path;
 
-            Storage::disk($this->disk())->putFileAs(
+            Storage::disk($target)->putFileAs(
                 dirname($path),
                 new File($tempPath),
                 basename($path),
@@ -443,7 +453,7 @@ class GalleryArchiveService
             $fresh = GalleryArchive::find($archive->id);
 
             if (! $fresh || $fresh->status !== 'building') {
-                Storage::disk($this->disk())->delete($path);
+                Storage::disk($target)->delete($path);
 
                 return;
             }
@@ -453,7 +463,7 @@ class GalleryArchiveService
                 ->where('status', 'building')
                 ->update([
                     'status' => 'ready',
-                    'disk' => $this->disk(),
+                    'disk' => $target,
                     'path' => $path,
                     'size_bytes' => filesize($tempPath) ?: null,
                     'photos_processed' => $counts['images'] + $counts['videos'] + $counts['pdfs'],
@@ -467,11 +477,11 @@ class GalleryArchiveService
                 ]);
 
             if ($updated === 0) {
-                Storage::disk($this->disk())->delete($path);
+                Storage::disk($target)->delete($path);
             }
         } catch (Throwable $exception) {
             if ($uploadedPath) {
-                Storage::disk($this->disk())->delete($uploadedPath);
+                Storage::disk($target)->delete($uploadedPath);
             }
 
             $fresh = GalleryArchive::find($archive->id);
@@ -1235,7 +1245,7 @@ class GalleryArchiveService
     {
         return [
             'status' => 'pending',
-            'disk' => $this->disk(),
+            'disk' => $this->diskFor($gallery),
             'filename' => $this->filename($gallery, $variant),
             'path' => null,
             'size_bytes' => null,

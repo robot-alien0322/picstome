@@ -152,3 +152,57 @@ it('reports a photo missing from both R2 and home', function () {
 
     $this->artisan('galleries:tier', ['--check' => true])->assertFailed();
 });
+
+it('keeps a gallery home until a client visits again', function () {
+    $gallery = Gallery::factory()->create();
+    $photo = tierPhoto($gallery, 'a.jpg', ['disk' => 'r2']);
+    Storage::disk('r2')->put($photo->path, str_repeat('x', 2048));
+
+    $this->artisan('galleries:tier', ['gallery' => [$gallery->id], '--to' => 'home', '--keep-home' => true])->assertSuccessful();
+    expect($photo->fresh()->disk)->toBe('s3')->and($gallery->fresh()->r2_keep_home_at)->not->toBeNull();
+
+    // Still new (inside the active window), but kept home
+    $this->artisan('galleries:tier', ['--auto' => true])->assertSuccessful();
+    expect($photo->fresh()->disk)->toBe('s3');
+
+    // A client shows up: pin cleared, back up to R2
+    $this->travel(5)->minutes();
+    GalleryActivity::create(['gallery_id' => $gallery->id, 'type' => 'visit']);
+    $this->artisan('galleries:tier', ['--auto' => true])->assertSuccessful();
+    expect($photo->fresh()->disk)->toBe('r2')->and($gallery->fresh()->r2_keep_home_at)->toBeNull();
+});
+
+it('sending a gallery to R2 by hand clears keep-home', function () {
+    $gallery = Gallery::factory()->create(['r2_keep_home_at' => now()]);
+    tierPhoto($gallery, 'a.jpg');
+
+    $this->artisan('galleries:tier', ['gallery' => [$gallery->id], '--to' => 'r2'])->assertSuccessful();
+
+    expect($gallery->fresh()->r2_keep_home_at)->toBeNull();
+});
+
+it('brings the gallery ZIPs home from R2 too', function () {
+    $gallery = Gallery::factory()->create();
+    $photo = tierPhoto($gallery, 'a.jpg', ['disk' => 'r2']);
+    Storage::disk('r2')->put($photo->path, str_repeat('x', 2048));
+    $zipPath = "galleries/{$gallery->id}/archives/x.zip";
+    Storage::disk('r2')->put($zipPath, 'zip');
+    $zip = \App\Models\GalleryArchive::factory()->create([
+        'gallery_id' => $gallery->id, 'team_id' => $gallery->team_id, 'status' => 'ready',
+        'disk' => 'r2', 'path' => $zipPath, 'expires_at' => now()->addDays(90),
+    ]);
+
+    $this->artisan('galleries:tier', ['gallery' => [$gallery->id], '--to' => 'home'])->assertSuccessful();
+
+    expect($zip->fresh()->disk)->toBe('s3');
+    Storage::disk('s3')->assertExists($zipPath);
+    Storage::disk('r2')->assertMissing($zipPath);
+});
+
+it('builds ZIPs of kept-home galleries at home', function () {
+    config(['picstome.gallery_archives.disk' => 'r2']);
+    $service = app(\App\Services\GalleryArchiveService::class);
+
+    expect($service->diskFor(Gallery::factory()->create()))->toBe('r2')
+        ->and($service->diskFor(Gallery::factory()->create(['r2_keep_home_at' => now()])))->toBe('s3');
+});
