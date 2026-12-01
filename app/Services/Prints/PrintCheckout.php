@@ -18,6 +18,11 @@ use Throwable;
  */
 class PrintCheckout
 {
+    /** Stripe tax codes: tangible goods (prints, frames, canvas) and shipping. */
+    public const TAX_CODE_PRINTS = 'txcd_99999999';
+
+    public const TAX_CODE_SHIPPING = 'txcd_92010001';
+
     public function __construct(
         protected PrintCart $cart,
         protected PrintPricing $pricing,
@@ -97,29 +102,36 @@ class PrintCheckout
             'price_data' => [
                 'currency' => 'usd',
                 'unit_amount' => $line['unit_cents'],
-                'product_data' => ['name' => $this->describe($line)],
+                'product_data' => ['name' => $this->describe($line), 'tax_code' => self::TAX_CODE_PRINTS],
+                'tax_behavior' => 'exclusive',
             ],
         ])->values()->all();
 
-        $lineItems[] = [
-            'quantity' => 1,
-            'price_data' => [
-                'currency' => 'usd',
-                'unit_amount' => $totals['shipping_cents'],
-                'product_data' => ['name' => 'Shipping'],
-            ],
-        ];
-
-        $session = $this->stripe->createSession([
+        $params = [
             'mode' => 'payment',
             'line_items' => $lineItems,
+            // Shipping as a shipping rate (not a line item) so Stripe Tax treats it as shipping.
+            'shipping_options' => [['shipping_rate_data' => [
+                'type' => 'fixed_amount',
+                'display_name' => 'Shipping',
+                'fixed_amount' => ['amount' => $totals['shipping_cents'], 'currency' => 'usd'],
+                'tax_behavior' => 'exclusive',
+                'tax_code' => self::TAX_CODE_SHIPPING,
+            ]]],
             'shipping_address_collection' => ['allowed_countries' => ['US']],
             'phone_number_collection' => ['enabled' => true],
             'client_reference_id' => $order->ulid,
             'metadata' => ['print_order' => $order->ulid, 'gallery' => (string) $gallery->id],
             'success_url' => route('shares.prints.order', ['gallery' => $gallery, 'order' => $order]).'?session_id={CHECKOUT_SESSION_ID}',
             'cancel_url' => route('shares.prints.cart', ['gallery' => $gallery]),
-        ]);
+        ];
+
+        // Sales tax: Stripe Tax works it out from the shipping address (only where you're registered).
+        if (config('fork.prints.stripe_tax')) {
+            $params['automatic_tax'] = ['enabled' => true];
+        }
+
+        $session = $this->stripe->createSession($params);
 
         $order->update(['stripe_session_id' => $session['id']]);
 
@@ -148,7 +160,9 @@ class PrintCheckout
             return false;
         }
 
-        if (($session['payment_status'] ?? null) !== 'paid' || (int) ($session['amount_total'] ?? 0) !== $order->total_cents) {
+        // Paid in full: what we asked for, plus whatever sales tax Stripe added.
+        $tax = (int) ($session['total_details']['amount_tax'] ?? 0);
+        if (($session['payment_status'] ?? null) !== 'paid' || (int) ($session['amount_total'] ?? 0) - $tax !== $order->total_cents) {
             return false;
         }
 
@@ -159,6 +173,8 @@ class PrintCheckout
         $updated = PrintOrder::where('id', $order->id)->where('status', 'pending_payment')->update([
             'status' => 'paid',
             'paid_at' => now(),
+            'tax_cents' => $tax,
+            'total_cents' => $order->total_cents + $tax,
             'customer_email' => $details['email'] ?? null,
             'customer_name' => $shipping['name'] ?? $details['name'] ?? null,
             'customer_phone' => $details['phone'] ?? null,

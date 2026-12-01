@@ -65,6 +65,8 @@ return [
         'shipping_method' => env('PRINTS_SHIPPING_METHOD', 'Budget'),
         // Public base URL the lab downloads print files from (defaults to APP_URL).
         'file_base_url' => env('PRINTS_FILE_BASE_URL'),
+        // Stripe Tax at checkout (sales tax from the shipping address; set up registrations in Stripe).
+        'stripe_tax' => (bool) env('PRINTS_STRIPE_TAX', false),
     ],
 
     // How many image renders may run at once (web requests + queue workers together).

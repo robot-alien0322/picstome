@@ -58,6 +58,7 @@ new #[Layout('layouts.guest', ['hideSourceLink' => true])] class extends Compone
             </div>
         @endforeach
         <div class="flex justify-between p-3"><span>{{ __('Shipping') }}</span><span class="tabular-nums">{{ $this->money($order->shipping_cents) }}</span></div>
+        @if ($order->tax_cents)<div class="flex justify-between p-3"><span>{{ __('Sales tax') }}</span><span class="tabular-nums">{{ $this->money($order->tax_cents) }}</span></div>@endif
         <div class="flex justify-between p-3 font-semibold"><span>{{ __('Total') }}</span><span class="tabular-nums">{{ $this->money($order->total_cents) }}</span></div>
     </div>
 

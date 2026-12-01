@@ -42,7 +42,7 @@ class FakeStripeGateway extends StripeCheckoutGateway
 }
 
 beforeEach(function () {
-    config(['fork.prints.prodigi.env' => 'sandbox', 'fork.prints.prodigi.key' => 'test-key', 'fork.prints.shipping_method' => 'Budget']);
+    config(['fork.prints.prodigi.env' => 'sandbox', 'fork.prints.prodigi.key' => 'test-key', 'fork.prints.shipping_method' => 'Budget', 'fork.prints.stripe_tax' => false]);
     Http::fake(['api.sandbox.prodigi.com/*' => Http::response(['outcome' => 'Created', 'quotes' => [['costSummary' => [
         'items' => ['amount' => '2.00'], 'shipping' => ['amount' => '7.04'], 'totalCost' => ['amount' => '9.04'],
     ]]]])]);
@@ -111,9 +111,11 @@ it('checkout creates the order and a Stripe session with prints and shipping', f
         ->and($order->items)->toHaveCount(1)
         ->and($order->items[0]->copies)->toBe(2)
         ->and($order->items[0]->crop)->toHaveKeys(['x', 'y', 'w', 'h'])
-        ->and($params['line_items'])->toHaveCount(2)
+        ->and($params['line_items'])->toHaveCount(1)
         ->and($params['line_items'][0]['price_data']['unit_amount'])->toBe(500)
-        ->and($params['line_items'][1]['price_data']['product_data']['name'])->toBe('Shipping')
+        ->and($params['line_items'][0]['price_data']['tax_behavior'])->toBe('exclusive')
+        ->and($params['shipping_options'][0]['shipping_rate_data']['fixed_amount']['amount'])->toBe(756)
+        ->and($params)->not->toHaveKey('automatic_tax')
         ->and($params['shipping_address_collection']['allowed_countries'])->toBe(['US'])
         ->and($params['client_reference_id'])->toBe($order->ulid);
 });
@@ -244,4 +246,27 @@ it('a matted frame crops to the mat window, not the frame size', function () {
 
     expect(round($mat->aspectRatio(), 3))->toBe(1.667)          // 6x10 window
         ->and(PrintCrop::ppi($this->photo, $mat))->toBe(600);  // full 6000 px width over the 10" window
+});
+
+it('turns on Stripe Tax when configured and records the tax Stripe added', function () {
+    config(['fork.prints.stripe_tax' => true]);
+    app(PrintCart::class)->add($this->gallery, $this->photo, $this->product, 1, PrintCrop::make($this->photo, $this->product));
+    app(PrintCheckout::class)->start($this->gallery);
+    $order = PrintOrder::first(); // 500 + 756 = 1256 before tax
+
+    expect($this->stripe->created[0]['automatic_tax'])->toBe(['enabled' => true]);
+
+    $this->stripe->sessions['cs_test_1'] = ['id' => 'cs_test_1', 'payment_status' => 'paid', 'amount_total' => 1256 + 119,
+        'total_details' => ['amount_tax' => 119], 'payment_intent' => 'pi_1', 'customer_details' => ['email' => 'c@example.com']];
+
+    expect(app(PrintCheckout::class)->confirm($order, 'cs_test_1'))->toBeTrue();
+    expect($order->fresh()->tax_cents)->toBe(119)->and($order->fresh()->total_cents)->toBe(1375);
+});
+
+it('still rejects a short payment when tax is involved', function () {
+    app(PrintCart::class)->add($this->gallery, $this->photo, $this->product, 1, PrintCrop::make($this->photo, $this->product));
+    app(PrintCheckout::class)->start($this->gallery);
+    $this->stripe->sessions['cs_test_1'] = ['id' => 'cs_test_1', 'payment_status' => 'paid', 'amount_total' => 1200, 'total_details' => ['amount_tax' => 100]];
+
+    expect(app(PrintCheckout::class)->confirm(PrintOrder::first(), 'cs_test_1'))->toBeFalse();
 });

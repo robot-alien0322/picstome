@@ -114,9 +114,11 @@ new class extends Component
         if ($order->lab_cost_cents === null) {
             return null;
         }
-        $stripe = (int) round($order->total_cents * PrintPricing::STRIPE_PERCENT / 100) + PrintPricing::STRIPE_FIXED_CENTS;
+        $percent = PrintPricing::STRIPE_PERCENT + ($order->tax_cents > 0 || config('fork.prints.stripe_tax') ? 0.5 : 0); // + Stripe Tax
+        $stripe = (int) round($order->total_cents * $percent / 100) + PrintPricing::STRIPE_FIXED_CENTS;
 
-        return ['lab' => $order->lab_cost_cents, 'stripe' => $stripe, 'keep' => $order->total_cents - $order->lab_cost_cents - $stripe];
+        return ['lab' => $order->lab_cost_cents, 'stripe' => $stripe, 'tax' => (int) $order->tax_cents,
+            'keep' => $order->total_cents - $order->tax_cents - $order->lab_cost_cents - $stripe];
     }
 
     public function env(): string
@@ -201,6 +203,7 @@ new class extends Component
                         <div class="rounded-lg bg-zinc-50 p-3 dark:bg-white/5">
                             <div class="flex justify-between"><span>{{ __('Client paid') }}</span><span class="font-medium tabular-nums">{{ $this->money($order->total_cents) }}</span></div>
                             @if ($m)
+                                @if ($m['tax'])<div class="flex justify-between text-zinc-500"><span>{{ __('Sales tax (to the state)') }}</span><span class="tabular-nums">−{{ $this->money($m['tax']) }}</span></div>@endif
                                 <div class="flex justify-between text-zinc-500"><span>{{ __('Lab + shipping') }}</span><span class="tabular-nums">−{{ $this->money($m['lab']) }}</span></div>
                                 <div class="flex justify-between text-zinc-500"><span>{{ __('Stripe (est.)') }}</span><span class="tabular-nums">−{{ $this->money($m['stripe']) }}</span></div>
                                 <div class="mt-1 flex justify-between border-t border-zinc-200 pt-1 font-medium dark:border-white/10"><span>{{ __('You keep') }}</span><span class="tabular-nums {{ $m['keep'] < 0 ? 'text-red-600' : '' }}">{{ $this->money($m['keep']) }}</span></div>
