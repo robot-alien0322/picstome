@@ -922,7 +922,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true, 'hideSourceLink' => true /*
             {{-- Eugene fork: print store --}}
             @if ($photo->isImage() && $photo->gallery->prints_enabled && Route::has('shares.prints.photo') && app(\App\Services\Prints\PrintPricing::class)->menu($photo->gallery)->isNotEmpty())
                 <x-dock-button
-                    icon="printer"
+                    icon="shopping-cart"
                     :label="__('Order prints')"
                     :href="route('shares.prints.photo', ['gallery' => $photo->gallery, 'photo' => $photo])"
                     tone="ink"

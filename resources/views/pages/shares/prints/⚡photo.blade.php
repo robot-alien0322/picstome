@@ -195,7 +195,7 @@ new #[Layout('layouts.guest', ['hideSourceLink' => true])] class extends Compone
                             x-on:click="$dispatch('print-crop', @js(\App\Services\Prints\PrintCrop::size($photo, $p)))"
                             @disabled($q === 'low')
                             class="rounded-xl border px-2 py-3 text-center disabled:cursor-not-allowed disabled:opacity-40 {{ $p->id === $productId ? 'border-zinc-900 ring-2 ring-zinc-900 dark:border-white dark:ring-white' : 'border-zinc-300 hover:border-zinc-500 dark:border-white/20' }}">
-                            <span class="block text-base font-semibold">{{ $p->sizeLabel() }}</span>
+                            <span class="block text-base font-medium text-zinc-600 dark:text-zinc-300">{{ $p->sizeLabel() }}</span>
                             <span class="block text-sm tabular-nums text-zinc-600 dark:text-zinc-300">{{ $this->money($row['price_cents']) }}</span>
                             @if ($q === 'soft')<span class="block text-[11px] text-amber-600">{{ __('may look soft') }}</span>@endif
                             @if ($q === 'low')<span class="block text-[11px] text-zinc-500">{{ __('photo too small') }}</span>@endif
