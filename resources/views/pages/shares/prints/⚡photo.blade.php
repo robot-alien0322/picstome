@@ -176,9 +176,9 @@ new #[Layout('layouts.guest', ['hideSourceLink' => true])] class extends Compone
                 <div class="flex flex-wrap gap-2">
                     @foreach ($groups as $cat => $rows)
                         <button type="button" wire:key="cat-{{ $cat }}" wire:click="chooseCategory('{{ $cat }}')"
-                            class="rounded-full border px-4 py-2 text-sm {{ $cat === $category ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900' : 'border-zinc-300 hover:border-zinc-500 dark:border-white/20' }}">
+                            class="rounded-full border px-4 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-300 {{ $cat === $category ? 'border-zinc-900 ring-2 ring-zinc-900 dark:border-white dark:ring-white' : 'border-zinc-300 hover:border-zinc-500 dark:border-white/20' }}">
                             {{ $rows->first()['product']->categoryLabel() }}
-                            <span class="opacity-70">{{ __('from') }} {{ $this->money($rows->min('price_cents')) }}</span>
+                            <span class="font-normal">{{ __('from') }} {{ $this->money($rows->min('price_cents')) }}</span>
                         </button>
                     @endforeach
                 </div>
