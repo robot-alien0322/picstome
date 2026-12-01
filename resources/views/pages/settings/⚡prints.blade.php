@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Gallery;
 use App\Models\PrintPriceSheet;
 use App\Models\PrintPriceSheetItem;
 use App\Models\PrintProduct;
@@ -190,6 +191,27 @@ new class extends Component
         return $cents === null ? '—' : '$'.number_format($cents / 100, 2);
     }
 
+    #[Computed]
+    public function galleries(): Collection
+    {
+        return Gallery::where('team_id', $this->team()->id)->latest()->get(['id', 'team_id', 'name', 'is_shared', 'prints_enabled', 'print_price_sheet_id', 'created_at']);
+    }
+
+    public function togglePrints(int $galleryId): void
+    {
+        $gallery = Gallery::where('team_id', $this->team()->id)->findOrFail($galleryId);
+        $gallery->update(['prints_enabled' => ! $gallery->prints_enabled]);
+        unset($this->galleries);
+    }
+
+    public function setGallerySheet(int $galleryId, ?string $sheetId): void
+    {
+        $gallery = Gallery::where('team_id', $this->team()->id)->findOrFail($galleryId);
+        $sheet = $sheetId ? PrintPriceSheet::where('team_id', $this->team()->id)->find((int) $sheetId) : null;
+        $gallery->update(['print_price_sheet_id' => $sheet?->id]);
+        unset($this->galleries);
+    }
+
     public function env(): string
     {
         return app(ProdigiClient::class)->env();
@@ -298,6 +320,32 @@ new class extends Component
                     @endunless
                 </div>
             </form>
+
+            {{-- Which galleries sell prints, and from which sheet --}}
+            <div class="space-y-2 pt-4">
+                <x-ts-heading size="md">{{ __('Galleries') }}</x-ts-heading>
+                <p class="text-xs text-zinc-500">{{ __('Clients see "Order prints" only in shared galleries with prints on.') }}</p>
+                <div class="divide-y divide-zinc-100 rounded-xl border border-zinc-200 text-sm dark:divide-white/5 dark:border-white/10">
+                    @forelse ($this->galleries as $g)
+                        <div wire:key="g-{{ $g->id }}" class="flex flex-wrap items-center gap-3 px-3 py-2">
+                            <label class="flex min-w-0 flex-1 items-center gap-2">
+                                <input type="checkbox" class="rounded" @checked($g->prints_enabled) wire:click="togglePrints({{ $g->id }})" />
+                                <span class="truncate">{{ $g->name }}</span>
+                                @unless ($g->is_shared)<span class="text-xs text-zinc-500">({{ __('not shared') }})</span>@endunless
+                            </label>
+                            <select class="rounded-lg border-zinc-300 py-1 text-sm dark:border-white/10 dark:bg-zinc-900"
+                                x-on:change="$wire.setGallerySheet({{ $g->id }}, $event.target.value || null)">
+                                <option value="">{{ __('Default sheet') }}</option>
+                                @foreach ($this->sheets as $s)
+                                    <option value="{{ $s->id }}" @selected($g->print_price_sheet_id === $s->id)>{{ $s->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @empty
+                        <p class="px-3 py-2 text-zinc-500">{{ __('No galleries yet.') }}</p>
+                    @endforelse
+                </div>
+            </div>
         </div>
     </x-settings.layout>
 </section>

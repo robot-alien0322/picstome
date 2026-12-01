@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Services\Prints;
+
+use RuntimeException;
+use Stripe\StripeClient;
+
+/**
+ * The two Stripe Checkout calls the print store makes (Eugene fork). Behind a class so tests can swap it.
+ * Uses PRINTS_STRIPE_SECRET (falls back to STRIPE_SECRET). Refuses a live key while Prodigi is in sandbox,
+ * so a test setup can never take real money for orders the lab will never print.
+ */
+class StripeCheckoutGateway
+{
+    protected function client(): StripeClient
+    {
+        $secret = (string) config('fork.prints.stripe_secret');
+
+        if ($secret === '') {
+            throw new RuntimeException('Stripe key for prints is not set (PRINTS_STRIPE_SECRET / STRIPE_SECRET).');
+        }
+
+        if (str_starts_with($secret, 'sk_live') && app(ProdigiClient::class)->env() !== 'live') {
+            throw new RuntimeException('Refusing a live Stripe key while Prodigi is in sandbox mode.');
+        }
+
+        return new StripeClient($secret);
+    }
+
+    /** @return array{id: string, url: string} */
+    public function createSession(array $params): array
+    {
+        $session = $this->client()->checkout->sessions->create($params);
+
+        return ['id' => $session->id, 'url' => $session->url];
+    }
+
+    /** @return array<string, mixed> */
+    public function retrieveSession(string $id): array
+    {
+        return $this->client()->checkout->sessions->retrieve($id)->toArray();
+    }
+}

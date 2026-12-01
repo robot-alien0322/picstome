@@ -919,6 +919,16 @@ new #[Layout('layouts.guest', ['fullScreen' => true, 'hideSourceLink' => true /*
                 <x-photo-annotations-toggle />
             @endif
 
+            {{-- Eugene fork: print store --}}
+            @if ($photo->isImage() && $photo->gallery->prints_enabled && Route::has('shares.prints.photo') && app(\App\Services\Prints\PrintPricing::class)->menu($photo->gallery)->isNotEmpty())
+                <x-dock-button
+                    icon="printer"
+                    :label="__('Order prints')"
+                    :href="route('shares.prints.photo', ['gallery' => $photo->gallery, 'photo' => $photo])"
+                    data-order-prints
+                />
+            @endif
+
             @php
                 $showsVersions = config('picstome.file_versions_enabled')
                     && $photo->gallery->is_share_versions_visible;

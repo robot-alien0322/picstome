@@ -393,6 +393,7 @@ new #[Layout('layouts.guest')] class extends Component
             </x-ts-subheading>
         </div>
     @endif
+    <x-print-cart-pill :$gallery /> {{-- Eugene fork: print store --}}
     @unlesssubscribed($gallery->team)
         <div class="mx-auto mt-10 w-full max-w-7xl px-4 lg:px-8">
             @include('partials.powered-by')

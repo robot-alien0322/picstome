@@ -58,6 +58,11 @@ return [
             'env' => env('PRODIGI_ENV', 'sandbox'),
             'key' => env('PRODIGI_API_KEY'),
         ],
+        // Stripe account for print checkouts (same account as the website store; a restricted key is fine).
+        'stripe_secret' => env('PRINTS_STRIPE_SECRET', env('STRIPE_SECRET')),
+        'stripe_webhook_secret' => env('PRINTS_STRIPE_WEBHOOK_SECRET'),
+        // Prodigi shipping level for client orders: Budget | Standard | Express
+        'shipping_method' => env('PRINTS_SHIPPING_METHOD', 'Budget'),
     ],
 
     // How many image renders may run at once (web requests + queue workers together).
