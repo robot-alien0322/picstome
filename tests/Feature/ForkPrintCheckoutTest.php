@@ -54,7 +54,7 @@ beforeEach(function () {
         'mode' => 'cost_plus', 'markup_percent' => 100, 'markup_cents' => 0, 'rounding' => 'dollar']);
     $this->product = PrintProduct::create(['sku' => 'GLOBAL-PHO-8x10', 'category' => 'print', 'name' => 'Photo print',
         'width_in' => 8, 'height_in' => 10, 'attributes' => ['finish' => 'lustre'], 'item_cost_cents' => 200]);
-    $this->photo = Photo::factory()->for($this->gallery)->create(['name' => 'DSC0001.jpg', 'width' => 6000, 'height' => 4000, 'status' => 'ready']);
+    $this->photo = Photo::factory()->for($this->gallery)->create(['name' => 'DSC0001.jpg', 'width' => 6000, 'height' => 4000, 'status' => 'processed']);
 });
 
 it('frames a landscape photo with a landscape print, centered', function () {
@@ -198,4 +198,13 @@ it('the photographer turns prints on per gallery from settings', function () {
     Livewire::actingAs($owner)->test('pages::settings.prints')->call('togglePrints', $this->gallery->id);
 
     expect($this->gallery->fresh()->prints_enabled)->toBeTrue();
+});
+
+it("shows a cart button on gallery tiles only when the gallery sells prints", function () {
+    $url = route("shares.show", ["gallery" => $this->gallery, "slug" => $this->gallery->slug]);
+
+    get($url)->assertOk()->assertSee(route("shares.prints.photo", ["gallery" => $this->gallery, "photo" => $this->photo]), false);
+
+    $this->gallery->update(["prints_enabled" => false]);
+    get($url)->assertOk()->assertDontSee("data-order-prints", false);
 });

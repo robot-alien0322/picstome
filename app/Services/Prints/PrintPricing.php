@@ -21,6 +21,24 @@ class PrintPricing
 
     public const STRIPE_FIXED_CENTS = 30;
 
+    /** @var array<string, bool> per-request answers for sells() */
+    protected static array $sells = [];
+
+    /**
+     * Whether a gallery offers prints right now (prints on + something priced on its menu).
+     * Memoised per gallery state so a grid of tiles asks the database once.
+     */
+    public static function sells(Gallery $gallery): bool
+    {
+        if (! $gallery->prints_enabled || ! \Illuminate\Support\Facades\Route::has('shares.prints.photo')) {
+            return false;
+        }
+
+        $key = $gallery->id.'|'.$gallery->print_price_sheet_id.'|'.optional($gallery->updated_at)->timestamp;
+
+        return static::$sells[$key] ??= app(static::class)->menu($gallery)->isNotEmpty();
+    }
+
     /** Client price in cents, or null when the product can't be priced yet (no cost, no fixed price). */
     public function price(PrintPriceSheet $sheet, PrintProduct $product, ?PrintPriceSheetItem $item = null): ?int
     {

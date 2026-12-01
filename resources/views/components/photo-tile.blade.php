@@ -16,6 +16,8 @@
     $isPortfolio = $context === 'portfolio';
     $isSelectable = $isShared && $gallery->is_share_selectable;
     $isDownloadable = $isShared && $gallery->is_share_downloadable;
+    // Eugene fork: print store
+    $canOrderPrints = $isShared && $photo->isImage() && \App\Services\Prints\PrintPricing::sells($gallery);
     $isReady = $photo->isReady();
     $hasWatermark = $isShared
         && $gallery->is_share_watermarked
@@ -238,7 +240,7 @@
                     @endif
                 @endif
             </x-photo-mini-dock>
-        @elseif ($isSelectable || $isDownloadable)
+        @elseif ($isSelectable || $isDownloadable || $canOrderPrints)
             <x-photo-mini-dock class="transition-opacity md:opacity-0 md:group-hover:opacity-100">
                 @if ($isSelectable)
                     <x-dock-button
@@ -257,6 +259,17 @@
                         :label="__('Download')"
                         tone="accent"
                         compact
+                    />
+                @endif
+
+                @if ($canOrderPrints)
+                    <x-dock-button
+                        :href="route('shares.prints.photo', ['gallery' => $gallery, 'photo' => $photo])"
+                        icon="shopping-cart"
+                        :label="__('Order prints')"
+                        tone="ink"
+                        compact
+                        data-order-prints
                     />
                 @endif
             </x-photo-mini-dock>
