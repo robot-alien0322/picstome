@@ -925,6 +925,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true, 'hideSourceLink' => true /*
                     icon="printer"
                     :label="__('Order prints')"
                     :href="route('shares.prints.photo', ['gallery' => $photo->gallery, 'photo' => $photo])"
+                    tone="ink"
                     data-order-prints
                 />
             @endif

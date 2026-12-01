@@ -170,7 +170,7 @@ it('refuses a live Stripe key while Prodigi is in sandbox', function () {
 it('print pages need a shared gallery with prints on and the photo in it', function () {
     $other = Photo::factory()->create(['width' => 6000, 'height' => 4000]);
 
-    get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo]))->assertOk()->assertSee('Order prints');
+    get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo]))->assertOk()->assertSee('Order a print')->assertSee('Choose a size');
     get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $other]))->assertNotFound();
 
     $this->gallery->update(['prints_enabled' => false]);
