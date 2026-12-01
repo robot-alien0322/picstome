@@ -54,7 +54,9 @@ class PrintCrop
         ['w' => $w, 'h' => $h] = self::size($photo, $product);
         $longPx = max($photo->width * $w, $photo->height * $h);
 
-        return (int) floor($longPx / max($product->width_in, $product->height_in));
+        [$iw, $ih] = $product->printInches();
+
+        return (int) floor($longPx / max($iw, $ih));
     }
 
     /** 'good' | 'soft' (may look soft) | 'low' (too small to print well), or null when unknown. */

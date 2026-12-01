@@ -25,7 +25,7 @@ class PrintCart
         return 'prints.cart.'.$gallery->id;
     }
 
-    /** @return array<string, array{photo_id: int, product_id: int, copies: int, crop: array}> */
+    /** @return array<string, array{photo_id: int, product_id: int, copies: int, crop: array, options?: array}> */
     public function raw(Gallery $gallery): array
     {
         return session($this->key($gallery), []);
@@ -36,7 +36,7 @@ class PrintCart
         return (int) array_sum(array_column($this->raw($gallery), 'copies'));
     }
 
-    public function add(Gallery $gallery, Photo $photo, PrintProduct $product, int $copies, array $crop): void
+    public function add(Gallery $gallery, Photo $photo, PrintProduct $product, int $copies, array $crop, array $options = []): void
     {
         $cart = $this->raw($gallery);
         if (count($cart) >= self::MAX_LINES) {
@@ -47,6 +47,7 @@ class PrintCart
             'product_id' => $product->id,
             'copies' => max(1, min(self::MAX_COPIES, $copies)),
             'crop' => $crop,
+            'options' => $product->resolveOptions($options),
         ];
         session([$this->key($gallery) => $cart]);
     }
@@ -75,7 +76,7 @@ class PrintCart
     /**
      * Cart lines that are still valid (photo in the gallery, product on its menu), priced now.
      *
-     * @return Collection<int, array{line: string, photo: Photo, product: PrintProduct, copies: int, crop: array, unit_cents: int, total_cents: int}>
+     * @return Collection<int, array{line: string, photo: Photo, product: PrintProduct, copies: int, crop: array, options: array, unit_cents: int, total_cents: int}>
      */
     public function lines(Gallery $gallery): Collection
     {
@@ -96,6 +97,7 @@ class PrintCart
                 'product' => $row['product'],
                 'copies' => (int) $item['copies'],
                 'crop' => PrintCrop::make($photo, $row['product'], $item['crop']['x'] ?? null, $item['crop']['y'] ?? null),
+                'options' => $row['product']->resolveOptions($item['options'] ?? []),
                 'unit_cents' => $row['price_cents'],
                 'total_cents' => $row['price_cents'] * (int) $item['copies'],
             ];

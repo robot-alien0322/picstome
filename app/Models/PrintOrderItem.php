@@ -15,6 +15,7 @@ class PrintOrderItem extends Model
         return [
             'attributes' => 'array',
             'crop' => 'array',
+            'options' => 'array',
             'copies' => 'integer',
             'unit_price_cents' => 'integer',
         ];

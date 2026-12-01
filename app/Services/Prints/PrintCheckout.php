@@ -37,7 +37,7 @@ class PrintCheckout
      */
     public function quote(Collection $lines): array
     {
-        $items = $lines->map(fn ($l) => ['sku' => $l['product']->sku, 'copies' => $l['copies'], 'attributes' => $l['product']->attributes ?? []])->values()->all();
+        $items = $lines->map(fn ($l) => ['sku' => $l['product']->sku, 'copies' => $l['copies'], 'attributes' => $l['product']->labAttributes($l['options'] ?? [])])->values()->all();
         $key = 'prints.quote.'.md5(json_encode([$items, $this->shippingMethod(), $this->prodigi->env()]));
 
         return Cache::remember($key, now()->addMinutes(10), fn () => $this->prodigi->quote($items, $this->shippingMethod()));
@@ -80,7 +80,8 @@ class PrintCheckout
                     'photo_id' => $line['photo']->id,
                     'print_product_id' => $line['product']->id,
                     'sku' => $line['product']->sku,
-                    'attributes' => $line['product']->attributes ?? [],
+                    'attributes' => $line['product']->labAttributes($line['options'] ?? []),
+                    'options' => $line['options'] ?? [],
                     'description' => $this->describe($line),
                     'copies' => $line['copies'],
                     'unit_price_cents' => $line['unit_cents'],
@@ -181,6 +182,8 @@ class PrintCheckout
     /** "8x10 Photo print · DSC01234.jpg" */
     public function describe(array $line): string
     {
-        return $line['product']->sizeLabel().' '.$line['product']->name.' · '.$line['photo']->name;
+        $options = \App\Models\PrintProduct::describeOptions($line['options'] ?? []);
+
+        return $line['product']->sizeLabel().' '.$line['product']->name.($options ? ' ('.$options.')' : '').' · '.$line['photo']->name;
     }
 }

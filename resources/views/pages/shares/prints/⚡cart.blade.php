@@ -90,7 +90,7 @@ new #[Layout('layouts.guest', ['hideSourceLink' => true])] class extends Compone
                             style="width: {{ 100 / $line['crop']['w'] }}%; height: {{ 100 / $line['crop']['h'] }}%; left: -{{ $line['crop']['x'] / $line['crop']['w'] * 100 }}%; top: -{{ $line['crop']['y'] / $line['crop']['h'] * 100 }}%; object-fit: fill" />
                     </div>
                     <div class="min-w-0 flex-1 text-sm">
-                        <p class="font-medium">{{ $line['product']->sizeLabel() }} {{ $line['product']->name }}</p>
+                        <p class="font-medium">{{ $line['product']->sizeLabel() }} {{ $line['product']->name }}@if ($line['options']) <span class="font-normal text-zinc-500">· {{ \App\Models\PrintProduct::describeOptions($line['options']) }}</span>@endif</p>
                         <p class="truncate text-zinc-500">{{ $line['photo']->name }} · {{ $this->money($line['unit_cents']) }} {{ __('each') }}</p>
                     </div>
                     <input type="number" min="1" max="{{ \App\Services\Prints\PrintCart::MAX_COPIES }}" value="{{ $line['copies'] }}"

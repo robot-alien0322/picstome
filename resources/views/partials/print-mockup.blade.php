@@ -8,6 +8,16 @@
 @endphp
 <div class="flex h-full w-full items-center justify-center">
     @switch($cat)
+        @case('framed')
+        @case('framed_mat')
+            {{-- Classic frame (frame color from the chosen option), optional white mat --}}
+            @php($frame = \App\Models\PrintProduct::SWATCHES[$color ?? 'black'] ?? '#1c1c1c')
+            <div class="{{ $box }}" style="background: {{ $frame }}; padding: {{ $small ? '6%' : '5%' }}; box-shadow: 0 14px 28px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08)">
+                <div style="background: #fbfbf9; padding: {{ $cat === 'framed_mat' ? '12%' : '0' }}; box-shadow: inset 0 2px 6px rgba(0,0,0,.25)">
+                    <div style="{{ $style }}" x-bind:style="`{{ $style }};background-position:${typeof pos === 'function' ? pos() : '50% 50%'}`"></div>
+                </div>
+            </div>
+            @break
         @case('canvas')
             {{-- Wrapped canvas: photo face + a darker mirrored side edge, slight turn --}}
             <div class="{{ $box }}" style="perspective: 900px">

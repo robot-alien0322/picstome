@@ -211,3 +211,37 @@ it("shows a cart button on gallery tiles only when the gallery sells prints", fu
     $this->gallery->update(["prints_enabled" => false]);
     get($url)->assertOk()->assertDontSee("data-order-prints", false);
 });
+
+it('framed prints carry the chosen frame color to the cart, the order and the lab', function () {
+    $frame = PrintProduct::create(['sku' => 'GLOBAL-CFP-8x12', 'category' => 'framed', 'name' => 'Framed print',
+        'width_in' => 8, 'height_in' => 12, 'attributes' => [], 'options' => ['color' => ['black', 'white', 'natural']], 'item_cost_cents' => 3700]);
+
+    // unknown values fall back to the first choice
+    expect($frame->resolveOptions(['color' => 'purple']))->toBe(['color' => 'black'])
+        ->and($frame->labAttributes(['color' => 'natural']))->toBe(['color' => 'natural']);
+
+    Livewire::test('pages::shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo])
+        ->call('chooseCategory', 'framed')
+        ->assertSee('Frame color')
+        ->call('setOption', 'color', 'white')
+        ->call('add', 0.0, 0.0);
+
+    $line = app(PrintCart::class)->lines($this->gallery)->first();
+    expect($line['options'])->toBe(['color' => 'white']);
+
+    app(PrintCheckout::class)->start($this->gallery);
+    $item = PrintOrder::first()->items->first();
+
+    expect($item->attributes)->toBe(['color' => 'white'])
+        ->and($item->options)->toBe(['color' => 'white'])
+        ->and($item->description)->toContain('White frame');
+    Http::assertSent(fn ($r) => str_contains($r->url(), '/quotes') && data_get(json_decode($r->body(), true), 'items.0.attributes.color') === 'white');
+});
+
+it('a matted frame crops to the mat window, not the frame size', function () {
+    $mat = PrintProduct::create(['sku' => 'GLOBAL-CFPM-8x12', 'category' => 'framed_mat', 'name' => 'Framed print with mat',
+        'width_in' => 8, 'height_in' => 12, 'print_area' => ['w' => 1800, 'h' => 3000], 'item_cost_cents' => 4000]);
+
+    expect(round($mat->aspectRatio(), 3))->toBe(1.667)          // 6x10 window
+        ->and(PrintCrop::ppi($this->photo, $mat))->toBe(600);  // full 6000 px width over the 10" window
+});
