@@ -49,6 +49,7 @@ new class extends Component
 
         <x-dropdown.items :text="__('Profile')" :href="route('settings.profile')" navigate />
         <x-dropdown.items :text="__('Invoice settings')" :href="route('invoices.settings')" navigate />
+        @if (Route::has('settings.prints'))<x-dropdown.items :text="__('Print store')" :href="route('settings.prints')" navigate />@endif {{-- Eugene fork --}}
         <x-dropdown.items :text="__('Branding')" :href="route('branding')" navigate />
         <x-dropdown.items :text="__('Billing')" :href="route('billing-portal')" />
         <x-dropdown.items :text="__('Logout')" wire:click="logout" separator />

@@ -168,6 +168,17 @@
                             {{ __('Payments') }}
                         </x-app-nav-link>
 
+                        {{-- Eugene fork: print store --}}
+                        @if (Route::has('settings.prints'))
+                            <x-app-nav-link
+                                :href="route('settings.prints')"
+                                icon="shopping-cart"
+                                :current="request()->routeIs('settings.prints') || request()->routeIs('prints.*')"
+                            >
+                                {{ __('Print store') }}
+                            </x-app-nav-link>
+                        @endif
+
                         <div x-data="{ open: {{ request()->routeIs('tools.*') ? 'true' : 'false' }} }" class="mt-4" data-sidebar-tools="{{ request()->routeIs('tools.*') ? 'open' : 'closed' }}">
                             <button
                                 type="button"
