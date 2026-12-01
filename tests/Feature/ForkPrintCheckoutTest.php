@@ -170,7 +170,7 @@ it('refuses a live Stripe key while Prodigi is in sandbox', function () {
 it('print pages need a shared gallery with prints on and the photo in it', function () {
     $other = Photo::factory()->create(['width' => 6000, 'height' => 4000]);
 
-    get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo]))->assertOk()->assertSee('Order a print')->assertSee('Choose a size');
+    get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo]))->assertOk()->assertSee('Select a product')->assertSee('Photo prints');
     get(route('shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $other]))->assertNotFound();
 
     $this->gallery->update(['prints_enabled' => false]);
@@ -183,6 +183,9 @@ it('print pages need a shared gallery with prints on and the photo in it', funct
 
 it('adds to the cart from the photo page', function () {
     Livewire::test('pages::shares.prints.photo', ['gallery' => $this->gallery, 'photo' => $this->photo])
+        ->assertSee('Select a product')
+        ->call('chooseCategory', 'print')
+        ->assertSee('Product description')
         ->set('copies', 2)
         ->call('add', 0.0, 0.0)
         ->assertSet('added', true);
