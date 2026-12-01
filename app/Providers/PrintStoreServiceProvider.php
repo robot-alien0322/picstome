@@ -25,7 +25,9 @@ class PrintStoreServiceProvider extends ServiceProvider
 
             if (config('fork.prints.enabled')) {
                 // Lab prices change rarely; refresh weekly (Monday 04:10).
-                $this->app->make(Schedule::class)->command('prints:sync-costs')->weeklyOn(1, '04:10')->withoutOverlapping();
+                $schedule = $this->app->make(Schedule::class);
+                $schedule->command('prints:sync-costs')->weeklyOn(1, '04:10')->withoutOverlapping();
+                $schedule->command('prints:refresh-orders')->hourlyAt(17)->withoutOverlapping();
             }
         });
     }

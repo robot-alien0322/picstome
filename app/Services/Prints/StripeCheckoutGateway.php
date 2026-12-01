@@ -35,6 +35,12 @@ class StripeCheckoutGateway
         return ['id' => $session->id, 'url' => $session->url];
     }
 
+    /** Refund a payment in full; returns the refund id. */
+    public function refund(string $paymentIntent): string
+    {
+        return $this->client()->refunds->create(['payment_intent' => $paymentIntent])->id;
+    }
+
     /** @return array<string, mixed> */
     public function retrieveSession(string $id): array
     {

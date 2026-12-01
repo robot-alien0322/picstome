@@ -42,6 +42,41 @@ class ProdigiClient
             ->retry(2, 500, throw: false);
     }
 
+    /**
+     * Create a lab order. Returns Prodigi's order (id, status...). Throws with Prodigi's reasons on failure.
+     *
+     * @return array<string, mixed>
+     */
+    public function createOrder(array $payload): array
+    {
+        $response = $this->http()->post('/orders', $payload);
+        $json = $response->json() ?? [];
+
+        if ($response->failed() || empty($json['order']['id'])) {
+            throw new RuntimeException('Prodigi refused the order ('.$response->status().'): '
+                .mb_substr(json_encode($json['failures'] ?? $json['outcome'] ?? $json), 0, 600));
+        }
+
+        return $json['order'];
+    }
+
+    /** @return array<string, mixed> */
+    public function order(string $id): array
+    {
+        return $this->http()->get('/orders/'.rawurlencode($id))->throw()->json('order') ?? [];
+    }
+
+    /** Cancel at the lab; only possible before production starts. */
+    public function cancelOrder(string $id): void
+    {
+        $response = $this->http()->post('/orders/'.rawurlencode($id).'/actions/cancel');
+        $outcome = $response->json('outcome');
+
+        if ($response->failed() || ! in_array($outcome, ['Cancelled', 'Ok'], true)) {
+            throw new RuntimeException(__('The lab could not cancel this order (it may already be printing): :outcome', ['outcome' => $outcome ?? $response->status()]));
+        }
+    }
+
     /** @return array<string, mixed> */
     public function product(string $sku): array
     {

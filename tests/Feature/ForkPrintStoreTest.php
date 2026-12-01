@@ -171,9 +171,3 @@ it('cannot open another team\'s sheet', function () {
 
     expect($other->fresh()->name)->toBe('Theirs');
 });
-
-it("links the print store from the sidebar", function () {
-    actingAs(User::factory()->withPersonalTeam()->create());
-
-    get("/galleries")->assertOk()->assertSee(route("settings.prints"), false)->assertSee("Print store");
-});

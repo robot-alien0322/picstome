@@ -171,11 +171,13 @@
                         {{-- Eugene fork: print store --}}
                         @if (Route::has('settings.prints'))
                             <x-app-nav-link
-                                :href="route('settings.prints')"
+                                :href="route('prints.orders')"
                                 icon="shopping-cart"
                                 :current="request()->routeIs('settings.prints') || request()->routeIs('prints.*')"
                             >
-                                {{ __('Print store') }}
+                                {{ __('Print orders') }}
+                                @php($waiting = \App\Models\PrintOrder::where('team_id', auth()->user()?->currentTeam?->id)->where('status', 'paid')->count())
+                                @if ($waiting)<span class="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{{ $waiting }}</span>@endif
                             </x-app-nav-link>
                         @endif
 
