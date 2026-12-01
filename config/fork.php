@@ -51,6 +51,15 @@ return [
         'active_days' => (int) env('PICSTOME_R2_ACTIVE_DAYS', 90),
     ],
 
+    // Print store (Prodigi lab). PRODIGI_ENV=sandbox|live; sandbox orders are never printed or billed.
+    'prints' => [
+        'enabled' => (bool) env('PICSTOME_PRINTS', false),
+        'prodigi' => [
+            'env' => env('PRODIGI_ENV', 'sandbox'),
+            'key' => env('PRODIGI_API_KEY'),
+        ],
+    ],
+
     // How many image renders may run at once (web requests + queue workers together).
     'render_slots' => (int) env('PICSTOME_RENDER_SLOTS', 2),
 ];

@@ -13,6 +13,11 @@
             <x-app-nav-link quiet :href="route('settings.apps')" :current="request()->routeIs('settings.apps')">
                 {{ __('Connected apps') }}
             </x-app-nav-link>
+            @if (Route::has('settings.prints'))
+                <x-app-nav-link quiet :href="route('settings.prints')" :current="request()->routeIs('settings.prints')">
+                    {{ __('Print store') }}
+                </x-app-nav-link>
+            @endif
         </nav>
     </div>
 
