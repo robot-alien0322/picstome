@@ -1493,5 +1493,15 @@
     "Your free plan includes :limit payment per month. You can still receive one more this month.": "Your free plan includes :limit payment per month. You can still receive one more this month.",
     "Your plan keeps galleries for one year from creation and sends a reminder before they expire. Subscribe to keep them forever.": "Your plan keeps galleries for one year from creation and sends a reminder before they expire. Subscribe to keep them forever.",
     "Your studio has used all of its storage, so photos sent from the camera are being discarded.": "Your studio has used all of its storage, so photos sent from the camera are being discarded.",
-    "{1} :count photo was discarded before uploads were paused.|[2,*] :count photos were discarded before uploads were paused.": "{1} :count photo was discarded before uploads were paused.|[2,*] :count photos were discarded before uploads were paused."
+    "{1} :count photo was discarded before uploads were paused.|[2,*] :count photos were discarded before uploads were paused.": "{1} :count photo was discarded before uploads were paused.|[2,*] :count photos were discarded before uploads were paused.",
+    "New print order :number": "New print order :number",
+    "Prints added to order :number": "Prints added to order :number",
+    "New print order!": "New print order!",
+    "Your print order :number": "Your print order :number",
+    "Prints added to your order :number": "Prints added to your order :number",
+    "Your prints are on the way (:number)": "Your prints are on the way (:number)",
+    "Good news!": "Good news!",
+    "Thank you!": "Thank you!",
+    "Your print order :number was cancelled": "Your print order :number was cancelled",
+    "Your print order :number has been cancelled.": "Your print order :number has been cancelled."
 }

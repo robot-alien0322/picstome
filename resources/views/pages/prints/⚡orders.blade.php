@@ -13,7 +13,8 @@ use Livewire\WithPagination;
 use TallStackUi\Traits\Interactions;
 
 /*
- * Eugene fork print store: the photographer's print orders. Nothing goes to the lab until approved here.
+ * Eugene fork print store: the photographer's print orders. Paid orders wait out the client's add/cancel
+ * window, then go to the lab on their own (unless held, or automatic sending is off).
  */
 new class extends Component
 {
@@ -79,6 +80,44 @@ new class extends Component
         unset($this->orders, $this->counts);
     }
 
+    public function hold(int $id, bool $hold = true): void
+    {
+        $order = $this->find($id); // outside the try: someone else's order is a 404, not a toast
+        try {
+            app(PrintFulfillment::class)->hold($order, $hold);
+            $this->toast()->success($hold ? __('Held. It won\'t go to the lab until you send it.') : __('Released. It goes to the lab when the window ends.'))->send();
+        } catch (Throwable $e) {
+            $this->toast()->error($e->getMessage())->send();
+        }
+        unset($this->orders, $this->counts);
+    }
+
+    /** Where a paid order stands: client window, waiting on Stripe, held, or due. */
+    public function waitLine(PrintOrder $order): ?string
+    {
+        if ($order->status !== 'paid') {
+            return null;
+        }
+        $tz = config('fork.display_timezone');
+        if ($order->held_at) {
+            return __('On hold. It won\'t go to the lab until you send it.');
+        }
+        if ($order->inCancelWindow()) {
+            $left = now()->diffForHumans($order->cancel_until, ['syntax' => \Carbon\CarbonInterface::DIFF_ABSOLUTE, 'parts' => 2, 'short' => true]);
+
+            return __('Client can add or cancel for :left more (until :at).', ['left' => $left, 'at' => $order->cancel_until->timezone($tz)->format('D g:i a')])
+                .' '.(config('fork.prints.auto_submit') ? __('Then it goes to the lab on its own.') : __('Then it waits for your approval.'));
+        }
+        if (! config('fork.prints.auto_submit')) {
+            return __('Window over. Waiting for your approval.');
+        }
+        if ($order->funds_available_at?->isFuture()) {
+            return __('Window over. Goes to the lab when Stripe pays you out (:at).', ['at' => $order->funds_available_at->timezone($tz)->format('D M j')]);
+        }
+
+        return __('Window over. Going to the lab in the next few minutes.');
+    }
+
     public function cancel(int $id): void
     {
         $order = $this->find($id); // outside the try: someone else's order is a 404, not a toast
@@ -131,7 +170,9 @@ new class extends Component
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
             <x-ts-heading level="1" size="xl">{{ __('Print orders') }}</x-ts-heading>
-            <x-ts-subheading class="mt-1">{{ __('Clients pay when they order. Nothing goes to the lab until you approve it.') }}</x-ts-subheading>
+            <x-ts-subheading class="mt-1">{{ config('fork.prints.auto_submit')
+                ? __('Clients have :hours hours to add prints or cancel. After that, and once Stripe pays you out, orders go to the lab on their own.', ['hours' => \App\Services\Prints\PrintCheckout::cancelHours()])
+                : __('Clients have :hours hours to add prints or cancel. Nothing goes to the lab until you approve it.', ['hours' => \App\Services\Prints\PrintCheckout::cancelHours()]) }}</x-ts-subheading>
         </div>
         <div class="flex items-center gap-2">
             <span class="rounded-full px-2 py-0.5 text-xs {{ $this->env() === 'live' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
@@ -142,7 +183,7 @@ new class extends Component
     </div>
 
     <div class="mt-6 flex flex-wrap gap-2">
-        @foreach (['approval' => __('Needs approval'), 'progress' => __('At the lab'), 'shipped' => __('Shipped'), 'cancelled' => __('Cancelled')] as $key => $label)
+        @foreach (['approval' => __('Not sent yet'), 'progress' => __('At the lab'), 'shipped' => __('Shipped'), 'cancelled' => __('Cancelled')] as $key => $label)
             <button type="button" wire:click="setTab('{{ $key }}')"
                 class="rounded-full border px-3 py-1.5 text-sm {{ $tab === $key ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900' : 'border-zinc-200 dark:border-white/10' }}">
                 {{ $label }} <span class="opacity-60">{{ $this->counts[$key] }}</span>
@@ -168,6 +209,10 @@ new class extends Component
                         {{ __($order->statusLabel()) }}
                     </span>
                 </div>
+
+                @if ($wait = $this->waitLine($order))
+                    <p class="mt-3 rounded-lg bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100" data-wait-line>{{ $wait }}</p>
+                @endif
 
                 @if ($order->notes)
                     <p class="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-200">{{ $order->notes }}</p>
@@ -230,7 +275,14 @@ new class extends Component
 
                 <div class="mt-4 flex flex-wrap gap-2 border-t border-zinc-100 pt-3 dark:border-white/5">
                     @if ($order->status === 'paid')
-                        <x-ts-button size="sm" variant="primary" class="btn-ink" wire:click="approve({{ $order->id }})" wire:confirm="{{ __('Send this order to the lab? :lab will be charged to your Prodigi account.', ['lab' => $this->money($order->lab_cost_cents)]) }}">{{ __('Approve & send to lab') }}</x-ts-button>
+                        <x-ts-button size="sm" variant="primary" class="btn-ink" wire:click="approve({{ $order->id }})" wire:confirm="{{ $order->inCancelWindow()
+                            ? __('Send this order to the lab now? The client can no longer add to it or cancel it themselves, and :lab will be charged to your Prodigi account.', ['lab' => $this->money($order->lab_cost_cents)])
+                            : __('Send this order to the lab? :lab will be charged to your Prodigi account.', ['lab' => $this->money($order->lab_cost_cents)]) }}">{{ __('Send to lab now') }}</x-ts-button>
+                        @if ($order->held_at)
+                            <x-ts-button size="sm" variant="secondary" wire:click="hold({{ $order->id }}, false)">{{ __('Release hold') }}</x-ts-button>
+                        @elseif (config('fork.prints.auto_submit'))
+                            <x-ts-button size="sm" variant="secondary" wire:click="hold({{ $order->id }})">{{ __('Hold') }}</x-ts-button>
+                        @endif
                     @elseif ($order->status === 'failed')
                         <x-ts-button size="sm" variant="primary" class="btn-ink" wire:click="approve({{ $order->id }})">{{ __('Try again') }}</x-ts-button>
                     @endif
@@ -244,7 +296,7 @@ new class extends Component
             </div>
         @empty
             <div class="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-white/15">
-                {{ $tab === 'approval' ? __('No orders waiting for you.') : __('Nothing here yet.') }}
+                {{ $tab === 'approval' ? __('No orders waiting to go to the lab.') : __('Nothing here yet.') }}
             </div>
         @endforelse
 

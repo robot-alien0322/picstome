@@ -28,6 +28,8 @@ class PrintStoreServiceProvider extends ServiceProvider
                 $schedule = $this->app->make(Schedule::class);
                 $schedule->command('prints:sync-costs')->weeklyOn(1, '04:10')->withoutOverlapping();
                 $schedule->command('prints:refresh-orders')->hourlyAt(17)->withoutOverlapping();
+                // Orders whose add/cancel window is over go to the lab (skips itself when PRINTS_AUTO_SUBMIT=false).
+                $schedule->command('prints:send-due')->everyFifteenMinutes()->withoutOverlapping();
             }
         });
     }

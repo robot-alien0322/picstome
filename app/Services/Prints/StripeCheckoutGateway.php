@@ -41,6 +41,24 @@ class StripeCheckoutGateway
         return $this->client()->refunds->create(['payment_intent' => $paymentIntent])->id;
     }
 
+    /** A Stripe customer (used for add-on orders, so tax uses the original shipping address). */
+    public function createCustomer(array $params): string
+    {
+        return $this->client()->customers->create($params)->id;
+    }
+
+    /**
+     * When Stripe releases a payment to the bank (its balance transaction's available_on).
+     * Null when Stripe hasn't said yet.
+     */
+    public function fundsAvailableAt(string $paymentIntent): ?\Illuminate\Support\Carbon
+    {
+        $intent = $this->client()->paymentIntents->retrieve($paymentIntent, ['expand' => ['latest_charge.balance_transaction']]);
+        $available = $intent->latest_charge->balance_transaction->available_on ?? null;
+
+        return $available ? \Illuminate\Support\Carbon::createFromTimestamp($available) : null;
+    }
+
     /** @return array<string, mixed> */
     public function retrieveSession(string $id): array
     {

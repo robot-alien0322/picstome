@@ -67,6 +67,10 @@ return [
         'file_base_url' => env('PRINTS_FILE_BASE_URL'),
         // Stripe Tax at checkout (sales tax from the shipping address; set up registrations in Stripe).
         'stripe_tax' => (bool) env('PRINTS_STRIPE_TAX', false),
+        // Hours the client has to add prints or cancel for a full refund before the order goes to the lab.
+        'cancel_hours' => (int) env('PRINTS_CANCEL_HOURS', 72),
+        // After that window (and once Stripe has released the money), send to the lab without waiting for approval.
+        'auto_submit' => (bool) env('PRINTS_AUTO_SUBMIT', true),
     ],
 
     // How many image renders may run at once (web requests + queue workers together).

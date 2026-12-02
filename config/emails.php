@@ -422,4 +422,56 @@ return [
         ],
     ],
 
+    // Eugene fork: print store emails
+    'print_order_paid' => [
+        'notification' => App\Notifications\PrintOrderPaid::class,
+        'label' => ['en' => 'Print order paid', 'es' => 'Print order paid'],
+        'description' => ['en' => 'Tells the studio a client paid for prints or added to an order.', 'es' => 'Tells the studio a client paid for prints or added to an order.'],
+        'trigger' => ['en' => 'A client pays for a print order.', 'es' => 'A client pays for a print order.'],
+        'when' => ['en' => 'Immediately', 'es' => 'Immediately'],
+        'recipients' => ['en' => 'Team owner', 'es' => 'Team owner'],
+        'fields' => [
+            ['key' => "New print order :number", 'label' => 'Subject', 'type' => 'text'],
+            ['key' => "Prints added to order :number", 'label' => 'Subject (add-on)', 'type' => 'text'],
+            ['key' => "New print order!", 'label' => 'Greeting', 'type' => 'text'],
+        ],
+    ],
+    'print_order_received' => [
+        'notification' => App\Notifications\PrintOrderReceived::class,
+        'label' => ['en' => 'Print order receipt', 'es' => 'Print order receipt'],
+        'description' => ['en' => 'The client receipt, with the add-or-cancel deadline.', 'es' => 'The client receipt, with the add-or-cancel deadline.'],
+        'trigger' => ['en' => 'A client pays for a print order.', 'es' => 'A client pays for a print order.'],
+        'when' => ['en' => 'Immediately', 'es' => 'Immediately'],
+        'recipients' => ['en' => 'Client', 'es' => 'Client'],
+        'fields' => [
+            ['key' => "Your print order :number", 'label' => 'Subject', 'type' => 'text'],
+            ['key' => "Prints added to your order :number", 'label' => 'Subject (add-on)', 'type' => 'text'],
+            ['key' => "Thank you!", 'label' => 'Greeting', 'type' => 'text'],
+        ],
+    ],
+    'print_order_shipped' => [
+        'notification' => App\Notifications\PrintOrderShipped::class,
+        'label' => ['en' => 'Prints shipped', 'es' => 'Prints shipped'],
+        'description' => ['en' => 'Sends the client tracking when the lab ships.', 'es' => 'Sends the client tracking when the lab ships.'],
+        'trigger' => ['en' => 'The lab ships the order.', 'es' => 'The lab ships the order.'],
+        'when' => ['en' => 'When the lab ships', 'es' => 'When the lab ships'],
+        'recipients' => ['en' => 'Client', 'es' => 'Client'],
+        'fields' => [
+            ['key' => "Your prints are on the way (:number)", 'label' => 'Subject', 'type' => 'text'],
+            ['key' => "Good news!", 'label' => 'Greeting', 'type' => 'text'],
+        ],
+    ],
+    'print_order_cancelled' => [
+        'notification' => App\Notifications\PrintOrderCancelled::class,
+        'label' => ['en' => 'Print order cancelled', 'es' => 'Print order cancelled'],
+        'description' => ['en' => 'Tells the client an order was cancelled and refunded.', 'es' => 'Tells the client an order was cancelled and refunded.'],
+        'trigger' => ['en' => 'The client or studio cancels an order.', 'es' => 'The client or studio cancels an order.'],
+        'when' => ['en' => 'Immediately', 'es' => 'Immediately'],
+        'recipients' => ['en' => 'Client', 'es' => 'Client'],
+        'fields' => [
+            ['key' => "Your print order :number was cancelled", 'label' => 'Subject', 'type' => 'text'],
+            ['key' => "Your print order :number has been cancelled.", 'label' => 'Body', 'type' => 'textarea'],
+        ],
+    ],
+
 ];

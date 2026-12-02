@@ -12,8 +12,9 @@ use RuntimeException;
 use Throwable;
 
 /**
- * After payment (Eugene fork print store): the photographer approves, the files are made and the order
- * goes to Prodigi; status and tracking come back by callback (and an hourly check); cancel = refund.
+ * After payment (Eugene fork print store): the client has a window (72h by default) to add prints or
+ * cancel; then, once Stripe has released the money, the order goes to Prodigi on its own (or when the
+ * photographer approves it). Status and tracking come back by callback (and an hourly check); cancel = refund.
  */
 class PrintFulfillment
 {
@@ -26,12 +27,92 @@ class PrintFulfillment
     /** Approve a paid order and queue it for the lab. */
     public function approve(PrintOrder $order): void
     {
-        if (! in_array($order->status, ['paid', 'failed'], true)) {
+        // Conditional update: a client cancelling at the same moment can't end up both cancelled and at the lab.
+        $claimed = PrintOrder::where('id', $order->id)->whereIn('status', ['paid', 'failed'])
+            ->update(['status' => 'approved', 'approved_at' => $order->approved_at ?? now(), 'held_at' => null, 'notes' => null]);
+        if (! $claimed) {
             throw new RuntimeException(__('Only paid orders can be approved.'));
         }
 
-        $order->update(['status' => 'approved', 'approved_at' => $order->approved_at ?? now(), 'notes' => null]);
+        $order->refresh();
         SubmitPrintOrder::dispatch($order->id);
+    }
+
+    /** Stop (or allow again) the automatic send after the window, e.g. to check a photo first. */
+    public function hold(PrintOrder $order, bool $hold = true): void
+    {
+        if ($order->status !== 'paid') {
+            throw new RuntimeException(__('Only orders that haven\'t gone to the lab can be held.'));
+        }
+        $order->update(['held_at' => $hold ? now() : null]);
+    }
+
+    /**
+     * Send the order to the lab if its window is over and Stripe has released the money. Returns why
+     * not otherwise ("window", "held", "funds"), or null when it was sent.
+     */
+    public function sendIfDue(PrintOrder $order): ?string
+    {
+        if ($order->status !== 'paid' || $order->parent_id) {
+            return 'status';
+        }
+        if ($order->held_at) {
+            return 'held';
+        }
+        if ($order->cancel_until && $order->cancel_until->isFuture()) {
+            return 'window';
+        }
+
+        if (! $order->funds_available_at) {
+            $order->update(['funds_available_at' => $this->fundsAvailableAt($order)]);
+        }
+        if ($order->funds_available_at && $order->funds_available_at->isFuture()) {
+            return 'funds';
+        }
+
+        $this->approve($order);
+
+        return null;
+    }
+
+    /**
+     * When Stripe releases every payment on this order (the order's own and any add-ons'). If Stripe can't
+     * say, don't hold the order forever: treat it as available now.
+     */
+    protected function fundsAvailableAt(PrintOrder $order): \Illuminate\Support\Carbon
+    {
+        $latest = now();
+        foreach ($this->paymentIntents($order) as $intent) {
+            try {
+                $at = $this->stripe->fundsAvailableAt($intent);
+            } catch (Throwable $e) {
+                Log::warning("Print order {$order->number()}: couldn't read Stripe availability: {$e->getMessage()}");
+                $at = null;
+            }
+            if ($at && $at->gt($latest)) {
+                $latest = $at;
+            }
+        }
+
+        return $latest;
+    }
+
+    /** @return list<string> the order's Stripe payments, its own first, then merged add-ons. */
+    protected function paymentIntents(PrintOrder $order): array
+    {
+        return collect([$order->stripe_payment_intent])
+            ->merge($order->addons()->where('status', 'merged')->pluck('stripe_payment_intent'))
+            ->filter()->values()->all();
+    }
+
+    /** The client cancels from their order page while the window is open. */
+    public function cancelByClient(PrintOrder $order): void
+    {
+        if ($order->parent_id || ! $order->inCancelWindow()) {
+            throw new RuntimeException(__('This order has already gone to the lab and can\'t be cancelled here. Reply to your order email and we\'ll help.'));
+        }
+
+        $this->cancel($order, __('Cancelled at your request.'));
     }
 
     /** Make the print files and create the Prodigi order (run by the queue). */
@@ -141,29 +222,51 @@ class PrintFulfillment
      */
     public function cancel(PrintOrder $order, ?string $reason = null): void
     {
-        if (in_array($order->status, ['pending_payment', 'cancelled', 'shipped'], true)) {
+        if (in_array($order->status, ['pending_payment', 'cancelled', 'shipped', 'merged'], true)) {
             throw new RuntimeException(__('This order can\'t be cancelled.'));
         }
 
-        if ($order->prodigi_order_id && $order->prodigi_status !== 'Cancelled') {
-            $this->prodigi->cancelOrder($order->prodigi_order_id); // throws when it's too late
+        // Not at the lab yet: take it out of the queue first, so the automatic send can't pick it up mid-refund.
+        $previous = $order->status;
+        if ($previous === 'paid') {
+            if (! PrintOrder::where('id', $order->id)->where('status', 'paid')->update(['status' => 'cancelled'])) {
+                throw new RuntimeException(__('This order just went to the lab. Try again from the orders page.'));
+            }
         }
 
-        $refund = null;
-        if ($order->stripe_payment_intent) {
-            $refund = $this->stripe->refund($order->stripe_payment_intent);
+        $refunds = [];
+        try {
+            if ($order->prodigi_order_id && $order->prodigi_status !== 'Cancelled') {
+                $this->prodigi->cancelOrder($order->prodigi_order_id); // throws when it's too late
+            }
+
+            // Full refund: the order's own payment and every add-on folded into it.
+            foreach ($this->paymentIntents($order) as $intent) {
+                $refunds[] = $this->stripe->refund($intent);
+            }
+        } catch (Throwable $e) {
+            if ($refunds) {
+                // Some payments came back, some didn't: say so, and leave the rest to finish in Stripe.
+                $order->update(['status' => 'failed', 'stripe_refund_id' => implode(',', $refunds),
+                    'notes' => __('Only partly refunded (:ids). Finish the refund in Stripe: :error', ['ids' => implode(', ', $refunds), 'error' => $e->getMessage()])]);
+            } elseif ($previous === 'paid') {
+                PrintOrder::where('id', $order->id)->update(['status' => 'paid']);
+            }
+            throw $e;
         }
 
         $order->update([
             'status' => 'cancelled',
             'cancelled_at' => now(),
-            'refunded_at' => $refund ? now() : null,
-            'stripe_refund_id' => $refund,
+            'refunded_at' => $refunds ? now() : null,
+            'stripe_refund_id' => $refunds ? implode(',', $refunds) : null,
             'notes' => $reason,
         ]);
+        $order->addons()->where('status', 'merged')->update(['status' => 'cancelled', 'cancelled_at' => now(), 'refunded_at' => $refunds ? now() : null]);
+        $refund = $refunds !== [];
 
         if ($order->customer_email) {
-            Notification::route('mail', $order->customer_email)->notify(new PrintOrderCancelled($order, (bool) $refund));
+            Notification::route('mail', $order->customer_email)->notify(new PrintOrderCancelled($order, $refund));
         }
     }
 

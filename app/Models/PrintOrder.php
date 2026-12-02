@@ -14,12 +14,13 @@ class PrintOrder extends Model
 
     public const STATUS_LABELS = [
         'pending_payment' => 'Waiting for payment',
-        'paid' => 'Paid, waiting for approval',
+        'paid' => 'Paid, not sent to the lab yet',
         'approved' => 'Approved',
         'submitted' => 'Sent to the lab',
         'shipped' => 'Shipped',
         'cancelled' => 'Cancelled',
         'failed' => 'Needs attention',
+        'merged' => 'Added to another order',
     ];
 
     protected static function booted(): void
@@ -38,6 +39,10 @@ class PrintOrder extends Model
             'approved_at' => 'datetime',
             'submitted_at' => 'datetime',
             'shipped_at' => 'datetime',
+            'cancel_until' => 'datetime',
+            'funds_available_at' => 'datetime',
+            'held_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -59,6 +64,24 @@ class PrintOrder extends Model
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    /** The order this one was added to (an add-on bought during the cancel window). */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(PrintOrder::class, 'parent_id');
+    }
+
+    /** Add-ons paid for and folded into this order (their items now belong to this order). */
+    public function addons(): HasMany
+    {
+        return $this->hasMany(PrintOrder::class, 'parent_id');
+    }
+
+    /** Paid and still inside the window where the client may add prints or cancel. */
+    public function inCancelWindow(): bool
+    {
+        return $this->status === 'paid' && $this->cancel_until !== null && $this->cancel_until->isFuture();
     }
 
     public function statusLabel(): string
