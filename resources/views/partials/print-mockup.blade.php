@@ -11,9 +11,8 @@
     [$p, $q] = match ($cat) {
         'framed' => [$small ? 0.06 : 0.05, 0.0],
         'framed_mat' => [$small ? 0.06 : 0.05, 0.12],
-        'fine_art' => [0.09, 0.0],
-        'canvas', 'metal' => [0.0, 0.0],
-        default => [0.03, 0.0],
+        // Photo and fine art prints ship borderless (fillPrintArea), so no paper margin in the preview.
+        default => [0.0, 0.0],
     };
     $outerRatio = 1 / ((1 - 2 * $p) * (1 - 2 * $q) / $r + 2 * $q * (1 - 2 * $p) + 2 * $p);
     $maxW = $cat === 'canvas' ? ($small ? 64 : 68) : ($small ? 72 : 78);
@@ -51,13 +50,13 @@
             </div>
             @break
         @case('fine_art')
-            {{-- Fine art: wide soft-white margin like a matted print --}}
+            {{-- Fine art: borderless on cotton paper, soft shadow --}}
             <div style="{{ $size }}background: #f7f5f0; {{ $pad($p) }}; box-shadow: 0 10px 24px rgba(0,0,0,.25)">
                 <div style="{{ $style }}" x-bind:style="`{{ $style }};background-position:${typeof pos === 'function' ? pos() : '50% 50%'}`"></div>
             </div>
             @break
         @default
-            {{-- Photo print: thin white border, paper shadow --}}
+            {{-- Photo print: borderless, paper shadow --}}
             <div style="{{ $size }}background: #fff; {{ $pad($p) }}; box-shadow: 0 8px 20px rgba(0,0,0,.28)">
                 <div style="{{ $style }}" x-bind:style="`{{ $style }};background-position:${typeof pos === 'function' ? pos() : '50% 50%'}`"></div>
             </div>
