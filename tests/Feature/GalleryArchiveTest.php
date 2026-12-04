@@ -491,3 +491,57 @@ it('has a valid archive factory', function () {
 
     expect($archive->gallery->team_id)->toBe($archive->team_id);
 });
+
+// Eugene fork: favorites, ratings and sets don't rebuild the full ZIP; a new ZIP retires the old one.
+it('keeps the same fingerprint when only a favorite, rating or set changes', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
+    $gallery->photos()->update(['status' => 'processed']);
+    $service = app(GalleryArchiveService::class);
+
+    $before = $service->fingerprint($gallery, 'all');
+    $this->travel(5)->minutes();
+    $photo->refresh()->toggleFavorite();
+    $photo->refresh()->update(['rating' => 4]);
+
+    expect($service->fingerprint($gallery, 'all'))->toBe($before)
+        ->and($service->fingerprint($gallery, 'all@web'))->toBe($service->fingerprint($gallery, 'all@web'));
+});
+
+it('changes the fingerprint when a photo file is replaced', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
+    $gallery->photos()->update(['status' => 'processed']);
+    $service = app(GalleryArchiveService::class);
+
+    $before = $service->fingerprint($gallery, 'all');
+    $photo->refresh()->updateQuietly(['stored_hash' => str_repeat('a', 64)]);
+
+    expect($service->fingerprint($gallery, 'all'))->not->toBe($before);
+});
+
+it('retires the outdated zip once a new one is ready, deleting its file after the link lifetime', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
+
+    $old = makeGalleryArchive($gallery);
+    $oldPath = $old->path;
+    expect($old->status)->toBe('ready');
+
+    // content changes without the model events firing (e.g. a reprocess), so the old one stays "ready"
+    $photo->refresh()->updateQuietly(['stored_hash' => str_repeat('b', 64)]);
+    $new = makeGalleryArchive($gallery);
+
+    expect($new->id)->not->toBe($old->id)
+        ->and($new->status)->toBe('ready')
+        ->and($old->refresh()->status)->toBe('expired')
+        ->and($old->path)->toBeNull();
+
+    Queue::assertPushed(DeleteGalleryArchive::class, fn ($job) => $job->path === $oldPath && $job->delay !== null);
+    Storage::disk($new->disk)->assertExists($new->path);
+
+    // other variants of the same gallery are left alone
+    $web = GalleryArchive::factory()->create(['gallery_id' => $gallery->id, 'team_id' => $gallery->team_id, 'variant' => 'favorites', 'status' => 'ready', 'fingerprint' => 'x']);
+    app(GalleryArchiveService::class)->retireOutdated($new->refresh());
+    expect($web->refresh()->status)->toBe('ready');
+});

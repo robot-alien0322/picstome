@@ -122,7 +122,7 @@ class GalleryArchiveService
         $variant = $this->normalizeVariant($variant);
 
         $photos = $this->photosQuery($gallery, $variant)
-            ->select(['id', 'name', 'path', 'raw_path', 'disk', 'size', 'stored_size', 'status', 'updated_at', 'favorited_at'])
+            ->select(['id', 'name', 'path', 'raw_path', 'disk', 'size', 'stored_size', 'stored_hash', 'current_version_id', 'version_count', 'status', 'favorited_at'])
             ->orderBy('id')
             ->get()
             ->map(function (Photo $photo) use ($variant): array {
@@ -135,7 +135,12 @@ class GalleryArchiveService
                     'size' => (int) $photo->size,
                     'stored_size' => (int) $photo->stored_size,
                     'status' => $photo->status,
-                    'updated_at' => $photo->updated_at?->toIso8601String(),
+                    // Eugene fork: what is in the file, not when the row was last touched. A favorite,
+                    // a rating or moving a photo into a set saves the row but leaves the ZIP the same;
+                    // a replacement or reprocess changes stored_hash / the version.
+                    'stored_hash' => $photo->stored_hash,
+                    'current_version_id' => $photo->current_version_id,
+                    'version_count' => (int) $photo->version_count,
                 ];
 
                 if (self::splitVariant($variant)[0] === 'favorites') {
@@ -478,6 +483,13 @@ class GalleryArchiveService
 
             if ($updated === 0) {
                 Storage::disk($target)->delete($path);
+            } else {
+                // Never let cleanup of old ZIPs reach the catch below, which deletes this new one.
+                try {
+                    $this->retireOutdated($fresh);
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
             }
         } catch (Throwable $exception) {
             if ($uploadedPath) {
@@ -546,6 +558,38 @@ class GalleryArchiveService
         $archive->delete();
 
         return true;
+    }
+
+    /**
+     * Eugene fork: once a new ZIP is ready, older ready ZIPs of the same gallery and variant are
+     * outdated (nothing serves them: lookups go by the current fingerprint). Retire them; the file
+     * is deleted after the download-link lifetime, so a client mid-download of the old one finishes.
+     */
+    public function retireOutdated(GalleryArchive $current): int
+    {
+        $outdated = GalleryArchive::query()
+            ->where('gallery_id', $current->gallery_id)
+            ->where('variant', $current->variant)
+            ->whereKeyNot($current->id)
+            ->where('fingerprint', '!=', $current->fingerprint)
+            ->where('status', 'ready')
+            ->get();
+
+        foreach ($outdated as $archive) {
+            try {
+                $archive->update(['status' => 'expired', 'expires_at' => now(), 'superseded_at' => now()]);
+
+                if ($archive->path) {
+                    DeleteGalleryArchive::dispatch($archive->id, $archive->path, $archive->disk ?: $this->disk())
+                        ->delay(now()->addMinutes($this->urlTtlMinutes() + 5));
+                    $archive->updateQuietly(['path' => null]);
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $outdated->count();
     }
 
     public function expire(GalleryArchive $archive, bool $deleteNow = false): void
